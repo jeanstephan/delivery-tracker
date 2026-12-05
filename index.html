@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Delivery Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" />
+<style>
+/*
+VOICE: calm, clear driver tool; large type, one action at a time.
+IDEA: a dispatch run sheet clipped to the dashboard.
+PICTURE: the stop list itself, with live distance to each stop.
+COLOUR and TYPE: steel panel, black ink, alarm red only for problems; Inter Tight + Inter.
+LAYOUT: one column, title, status strip, stops, one big action button at the bottom.
+*/
+:root{color-scheme:light dark;
+  --bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#fff,#22272b);--ink:light-dark(#111,#eef1f3);
+  --muted:light-dark(#5b6670,#9aa6b0);--line:light-dark(#c3cbd2,#343b41);
+  --ok:light-dark(#1f7a4d,#5fcf96);--warn:#e8251a;--btn:light-dark(#111,#eef1f3);--btnInk:light-dark(#fff,#111)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:640px;margin:0 auto;padding:20px 16px 120px}
+h1{font:700 32px/1.05 'Inter Tight',Inter,sans-serif;margin:8px 0 4px;text-wrap:balance}
+.sub{color:var(--muted);margin:0 0 16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+label{display:block;font-weight:600;margin:12px 0 6px}
+select,input{width:100%;font-size:16px;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);min-height:48px}
+button{font:600 17px/1 Inter,sans-serif;min-height:56px;width:100%;border:0;border-radius:12px;background:var(--btn);color:var(--btnInk);cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line);min-height:44px;font-size:15px}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.bar>div{max-width:640px;margin:0 auto;display:grid;gap:8px}
+.strip{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;color:var(--muted)}
+.strip b{color:var(--ink);font-weight:600}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--ok);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media(prefers-reduced-motion:reduce){.dot.on{animation:none}}
+.stops{list-style:none;margin:0;padding:0}
+.stop{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.stop:first-child{border-top:0}
+.num{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:700 16px 'Inter Tight',sans-serif;border:2px solid var(--line)}
+.stop.next .num{border-color:var(--ink)}
+.stop.done .num{background:var(--ok);border-color:var(--ok);color:#fff}
+.addr{font-weight:600;overflow-wrap:anywhere}
+.ord{font-size:13px;color:var(--muted)}
+.dist{font:600 15px 'Inter Tight',sans-serif;white-space:nowrap;text-align:right}
+.stop.done .dist{color:var(--ok)}
+.msg{padding:12px 14px;border-radius:10px;margin-bottom:12px;font-weight:500}
+.msg.err{background:color-mix(in srgb,var(--warn) 14%,transparent);color:light-dark(#9b1c14,#ff8a80)}
+.msg.ok{background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.msg.info{background:var(--panel);border:1px solid var(--line)}
+.big{font:700 22px/1.2 'Inter Tight',sans-serif;margin:0 0 4px}
+.small{font-size:13px;color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Delivery tracker</h1>
+  <p class="sub" id="who">Sign in to load your trip.</p>
+  <div id="msg" class="msg" hidden role="status" aria-live="polite"></div>
+
+  <!-- Sign in -->
+  <section id="login" class="panel">
+    <label for="code">Access code</label>
+    <input id="code" type="password" autocomplete="off" />
+    <button id="loadDrivers" class="ghost" style="margin-top:10px">Load drivers</button>
+    <label for="driver">Driver</label>
+    <select id="driver" disabled><option value="">Enter the code first</option></select>
+    <p class="small" style="margin:12px 0 0">Your location is used only during a trip, to record deliveries and the return to the office in the company sheet.</p>
+  </section>
+
+  <!-- Trip -->
+  <section id="tripView" hidden>
+    <div class="panel">
+      <p class="big" id="tripTitle">Trip</p>
+      <div class="strip">
+        <span><span id="gpsDot" class="dot"></span><b id="gpsText">GPS off</b></span>
+        <span>Delivered <b id="count">0/0</b></span>
+        <span id="pendingWrap" hidden>Waiting to sync <b id="pending">0</b></span>
+      </div>
+    </div>
+    <div class="panel"><ul id="stops" class="stops"></ul></div>
+    <div class="panel" id="officeRow" hidden>
+      <div class="stop next" style="border:0;padding:0">
+        <span class="num">HQ</span>
+        <div><div class="addr">Head office</div><div class="ord">Trip ends when you arrive</div></div>
+        <span class="dist" id="officeDist">–</span>
+      </div>
+    </div>
+    <p class="small">Keep this page open and the screen on during the trip. Tracking stops if the phone locks or you switch apps.</p>
+  </section>
+</main>
+
+<div class="bar"><div>
+  <button id="action">Start</button>
+  <button id="signOut" class="ghost" hidden>Change driver</button>
+</div></div>
+
+<script>
+{
+// ===== Configuration: paste your Apps Script web app URL (ends in /exec) =====
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzgp4wrAg8LychPzJucJc-oD9guWz2j9K20qpd1YVfxXsrKo_0UHAqz5asVFFsX9Dpz/exec';
+const MAX_ACCURACY_M = 100; // ignore GPS fixes worse than this
+
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+let state = { code: store.get('code', ''), driver: store.get('driver', ''), trip: null };
+let watchId = null, wakeLock = null, lastPos = null, busy = false;
+let queue = store.get('queue', []); // reports waiting for network
+
+// ---------- API ----------
+async function apiGet(params) {
+  const q = new URLSearchParams({ ...params, code: state.code });
+  const res = await fetch(`${SCRIPT_URL}?${q}`);
+  const out = await res.json();
+  if (out.error) throw Object.assign(new Error(out.error), { server: true });
+  return out;
+}
+async function apiPost(body) {
+  // No Content-Type header: avoids a CORS preflight that Apps Script cannot answer.
+  const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ ...body, code: state.code }) });
+  const out = await res.json();
+  if (out.error) throw Object.assign(new Error(out.error), { server: true });
+  return out;
+}
+
+// ---------- Offline-safe reporting ----------
+function enqueue(report) {
+  queue.push(report);
+  store.set('queue', queue);
+  flush();
+}
+async function flush() {
+  while (queue.length) {
+    try {
+      await apiPost(queue[0]);
+    } catch (e) {
+      if (!e.server) break; // network problem: keep it, retry later
+      show('err', `Not recorded (${queue[0].action} ${queue[0].order || ''}): ${e.message}`);
+    }
+    queue.shift();
+    store.set('queue', queue);
+  }
+  $('pendingWrap').hidden = !queue.length;
+  $('pending').textContent = queue.length;
+}
+setInterval(flush, 15000);
+addEventListener('online', flush);
+
+// ---------- Helpers ----------
+function show(kind, text) {
+  const m = $('msg');
+  m.hidden = !text;
+  m.className = `msg ${kind}`;
+  m.textContent = text || '';
+}
+function distM(a, b) {
+  const R = 6371000, r = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function fmtDist(m) { return m == null ? '–' : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`; }
+function saveTrip() { store.set('trip', state.trip); }
+
+// ---------- Sign in ----------
+$('code').value = state.code;
+$('loadDrivers').onclick = loadDrivers;
+$('driver').onchange = () => { state.driver = $('driver').value; store.set('driver', state.driver); render(); };
+
+async function loadDrivers() {
+  state.code = $('code').value.trim();
+  store.set('code', state.code);
+  show('info', 'Loading drivers…');
+  try {
+    const { drivers } = await apiGet({ action: 'drivers' });
+    const sel = $('driver');
+    sel.replaceChildren(new Option('Choose your name', ''), ...drivers.map((d) => new Option(d, d)));
+    sel.disabled = false;
+    if (drivers.includes(state.driver)) sel.value = state.driver;
+    show('', '');
+  } catch (e) {
+    show('err', e.server ? `Could not sign in: ${e.message}` : 'No connection to the sheet. Check the network.');
+  }
+  render();
+}
+
+async function loadTrip() {
+  busy = true; render();
+  show('info', 'Loading your trip…');
+  try {
+    const t = await apiGet({ action: 'trip', driver: state.driver });
+    if (!t.trip) { show('info', 'No trip assigned. Ask the office to add one, then tap Refresh.'); state.trip = null; }
+    else {
+      // Keep local delivered flags for reports still waiting to sync.
+      const local = new Set(queue.filter((q) => q.action === 'deliver').map((q) => q.order));
+      t.stops.forEach((s) => { if (local.has(s.order)) s.delivered = true; });
+      state.trip = { ...t, ended: false };
+      show('', '');
+      if (t.stops.some((s) => !s.location)) show('err', 'Some stops have no valid location in the sheet and cannot be detected.');
+      if (!t.office) show('err', 'Head office location is missing in the Settings tab.');
+    }
+  } catch (e) {
+    show('err', e.server ? `Could not load trip: ${e.message}` : 'No connection to the sheet. Check the network.');
+  }
+  saveTrip(); busy = false; render();
+}
+
+// ---------- Trip and tracking ----------
+async function startTrip() {
+  if (!('geolocation' in navigator) || !isSecureContext) { show('err', 'Location needs a current browser and an HTTPS page.'); return; }
+  if (!state.trip.started) { enqueue({ action: 'start', driver: state.driver, trip: state.trip.trip }); state.trip.started = true; saveTrip(); }
+  startWatch();
+  render();
+}
+
+function startWatch() {
+  if (watchId != null) return;
+  watchId = navigator.geolocation.watchPosition(onPos, onPosError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 30000 });
+  keepAwake();
+}
+function stopWatch() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = null;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watchId != null) keepAwake(); });
+
+function onPosError(err) {
+  if (err.code === err.PERMISSION_DENIED) { stopWatch(); show('err', 'Location permission was refused. Allow it in browser settings, then tap Continue trip.'); }
+  else show('err', 'Weak GPS signal. Still trying…');
+  render();
+}
+
+function onPos(p) {
+  const pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy };
+  lastPos = pos;
+  const t = state.trip;
+  if (!t || pos.acc > MAX_ACCURACY_M) { render(); return; }
+  if ($('msg').textContent.startsWith('Weak GPS')) show('', '');
+
+  for (const s of t.stops) {
+    if (!s.delivered && s.location && distM(pos, s.location) <= t.radius) {
+      s.delivered = true;
+      enqueue({ action: 'deliver', driver: state.driver, trip: t.trip, order: s.order, lat: pos.lat, lon: pos.lon });
+      show('ok', `Arrived: order ${s.order} recorded as delivered.`);
+      navigator.vibrate?.(200);
+    }
+  }
+  const allDone = t.stops.every((s) => s.delivered || !s.location);
+  if (allDone && t.office && !t.ended && distM(pos, t.office) <= t.radius) {
+    t.ended = true;
+    enqueue({ action: 'end', driver: state.driver, trip: t.trip, lat: pos.lat, lon: pos.lon });
+    stopWatch();
+    show('ok', `Back at head office. Trip ${t.trip} is complete.`);
+  }
+  saveTrip(); render();
+}
+
+// ---------- Rendering ----------
+function render() {
+  const t = state.trip;
+  $('login').hidden = !!t;
+  $('tripView').hidden = !t;
+  $('signOut').hidden = !t || watchId != null;
+  $('who').textContent = state.driver ? `Driver: ${state.driver}` : 'Sign in to load your trip.';
+
+  const btn = $('action');
+  btn.disabled = busy;
+  if (!t) {
+    btn.textContent = 'Load my trip';
+    btn.disabled = busy || !state.driver || !state.code;
+    btn.onclick = loadTrip;
+  } else if (t.ended) {
+    btn.textContent = 'Load next trip';
+    btn.onclick = loadTrip;
+  } else if (watchId != null) {
+    btn.textContent = 'Tracking… (tap to pause)';
+    btn.onclick = () => { stopWatch(); render(); };
+  } else {
+    btn.textContent = t.started ? 'Continue trip' : `Start trip ${t.trip}`;
+    btn.onclick = startTrip;
+  }
+  if (!t) return;
+
+  $('tripTitle').textContent = `Trip ${t.trip}`;
+  $('gpsDot').className = 'dot' + (watchId != null ? ' on' : '');
+  $('gpsText').textContent = watchId == null ? 'GPS off' : lastPos ? `GPS ±${Math.round(lastPos.acc)} m` : 'Finding GPS…';
+  const done = t.stops.filter((s) => s.delivered).length;
+  $('count').textContent = `${done}/${t.stops.length}`;
+
+  const withDist = t.stops.map((s) => ({ ...s, d: lastPos && s.location ? distM(lastPos, s.location) : null }));
+  const pendingStops = withDist.filter((s) => !s.delivered && s.d != null);
+  const nextOrder = pendingStops.sort((a, b) => a.d - b.d)[0]?.order;
+  const ul = $('stops');
+  ul.replaceChildren(...withDist.map((s, i) => {
+    const li = document.createElement('li');
+    li.className = 'stop' + (s.delivered ? ' done' : s.order === nextOrder ? ' next' : '');
+    const num = document.createElement('span'); num.className = 'num'; num.textContent = s.delivered ? '✓' : i + 1;
+    const mid = document.createElement('div');
+    const a = document.createElement('div'); a.className = 'addr'; a.textContent = s.address;
+    const o = document.createElement('div'); o.className = 'ord'; o.textContent = `Order ${s.order}${s.location ? '' : ' · no location'}`;
+    mid.append(a, o);
+    const d = document.createElement('span'); d.className = 'dist'; d.textContent = s.delivered ? 'Delivered' : fmtDist(s.d);
+    li.append(num, mid, d);
+    return li;
+  }));
+
+  const allDone = t.stops.every((s) => s.delivered || !s.location);
+  $('officeRow').hidden = !allDone || t.ended;
+  $('officeDist').textContent = lastPos && t.office ? fmtDist(distM(lastPos, t.office)) : '–';
+  $('pendingWrap').hidden = !queue.length;
+  $('pending').textContent = queue.length;
+}
+
+$('signOut').onclick = () => { state.trip = null; saveTrip(); state.driver = ''; store.set('driver', ''); $('driver').value = ''; show('', ''); render(); };
+
+// ---------- Start-up: resume a trip in progress after a reload ----------
+state.trip = store.get('trip', null);
+if (state.code && !state.trip) loadDrivers();
+render();
+flush();
+}
+</script>
+</body>
+</html>
