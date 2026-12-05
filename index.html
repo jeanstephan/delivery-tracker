@@ -49,6 +49,9 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 .ord{font-size:13px;color:var(--muted)}
 .dist{font:600 15px 'Inter Tight',sans-serif;white-space:nowrap;text-align:right}
 .stop.done .dist{color:var(--ok)}
+.nav{display:inline-flex;align-items:center;gap:6px;margin-top:8px;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;font-size:15px}
+.nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nav:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
 .msg{padding:12px 14px;border-radius:10px;margin-bottom:12px;font-weight:500}
 .msg.err{background:color-mix(in srgb,var(--warn) 14%,transparent);color:light-dark(#9b1c14,#ff8a80)}
 .msg.ok{background:color-mix(in srgb,var(--ok) 16%,transparent)}
@@ -88,11 +91,11 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
     <div class="panel" id="officeRow" hidden>
       <div class="stop next" style="border:0;padding:0">
         <span class="num">HQ</span>
-        <div><div class="addr">Head office</div><div class="ord">Trip ends when you arrive</div></div>
+        <div><div class="addr">Head office</div><div class="ord">Trip ends when you arrive</div><a id="officeNav" class="nav" target="_blank" rel="noopener" hidden>Open in Google Maps</a></div>
         <span class="dist" id="officeDist">–</span>
       </div>
     </div>
-    <p class="small">Keep this page open and the screen on during the trip. Tracking stops if the phone locks or you switch apps.</p>
+    <p class="small">Keep this page open and the screen on during the trip. If you use Google Maps to drive, come back to this page when you arrive so the delivery is recorded.</p>
   </section>
 </main>
 
@@ -104,7 +107,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 <script>
 {
 // ===== Configuration: paste your Apps Script web app URL (ends in /exec) =====
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzgp4wrAg8LychPzJucJc-oD9guWz2j9K20qpd1YVfxXsrKo_0UHAqz5asVFFsX9Dpz/exec';
+const SCRIPT_URL = 'const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzgp4wrAg8LychPzJucJc-oD9guWz2j9K20qpd1YVfxXsrKo_0UHAqz5asVFFsX9Dpz/exec';';
 const MAX_ACCURACY_M = 100; // ignore GPS fixes worse than this
 
 const $ = (id) => document.getElementById(id);
@@ -171,6 +174,16 @@ function distM(a, b) {
 }
 function fmtDist(m) { return m == null ? '–' : m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`; }
 function saveTrip() { store.set('trip', state.trip); }
+/** Google Maps directions link to a point; opens the Google Maps app when installed. */
+function mapsLink(p) { return `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving`; }
+const NAV_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l18-8-8 18-2-8-8-2z"/></svg>';
+function navButton(p) {
+  const a = document.createElement('a');
+  a.className = 'nav'; a.href = mapsLink(p); a.target = '_blank'; a.rel = 'noopener';
+  a.innerHTML = NAV_ICON; a.append('Open in Google Maps');
+  a.onclick = () => show('info', 'When you arrive, come back to this page so the delivery is recorded.');
+  return a;
+}
 
 // ---------- Sign in ----------
 $('code').value = state.code;
@@ -313,6 +326,7 @@ function render() {
     const a = document.createElement('div'); a.className = 'addr'; a.textContent = s.address;
     const o = document.createElement('div'); o.className = 'ord'; o.textContent = `Order ${s.order}${s.location ? '' : ' · no location'}`;
     mid.append(a, o);
+    if (!s.delivered && s.location) mid.append(navButton(s.location));
     const d = document.createElement('span'); d.className = 'dist'; d.textContent = s.delivered ? 'Delivered' : fmtDist(s.d);
     li.append(num, mid, d);
     return li;
@@ -321,6 +335,10 @@ function render() {
   const allDone = t.stops.every((s) => s.delivered || !s.location);
   $('officeRow').hidden = !allDone || t.ended;
   $('officeDist').textContent = lastPos && t.office ? fmtDist(distM(lastPos, t.office)) : '–';
+  const on = $('officeNav');
+  on.hidden = !t.office;
+  if (t.office) { on.href = mapsLink(t.office); on.innerHTML = NAV_ICON; on.append('Open in Google Maps');
+    on.onclick = () => show('info', 'When you arrive, come back to this page so the trip end is recorded.'); }
   $('pendingWrap').hidden = !queue.length;
   $('pending').textContent = queue.length;
 }
